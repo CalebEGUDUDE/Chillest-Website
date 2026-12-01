@@ -165,12 +165,15 @@ function playGame(url, game = {}) {
 const REPO_OWNER = 'CalebEGUDUDE';
 const REPO_NAME = 'Chillest-Website-Games';
 const GAMES_FALLBACK_REF = 'main';
+const NEW_GAMES_CATEGORY = 'New Games';
 const GAMES_TAGS_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/tags?per_page=100`;
+const GAMES_API_BASE_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
 const APPS_BASE_URL = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main`;
 const UGS_FILES_BASE_URL = 'https://cdn.jsdelivr.net/gh/bubbls/ugs-singlefile@main/UGS-Files';
 
 const state = {
   games: [],
+  newGames: [],
   apps: [],
   gameVersion: 'latest',
   gameRef: GAMES_FALLBACK_REF,
@@ -203,6 +206,7 @@ function getGameCategory(filePath) {
 
 function getCategoryButtons(gameList) {
   const categories = ['All'];
+  if (state.newGames.some(game => !state.hiddenCategories.has(game.category))) categories.push(NEW_GAMES_CATEGORY);
 
   gameList.forEach(game => {
     if (!categories.includes(game.category)) {
@@ -240,7 +244,7 @@ function renderCategoryButtons(categories) {
     });
     button.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (category !== 'All') {
+      if (category !== 'All' && category !== NEW_GAMES_CATEGORY) {
         if (state.hiddenCategories.has(category)) {
           state.hiddenCategories.delete(category);
         } else {
@@ -255,7 +259,8 @@ function renderCategoryButtons(categories) {
 }
 
 function renderGames() {
-  renderItems(state.games, document.getElementById('container'), 'games');
+  const games = state.selectedCategory === NEW_GAMES_CATEGORY ? state.newGames : state.games;
+  renderItems(games, document.getElementById('container'), 'games');
 }
 
 function renderCredits() {
@@ -295,14 +300,20 @@ function renderItems(items, container, itemType) {
   if (!container) return;
 
   const searchText = state.searchTerm.trim().toLowerCase();
-  const filteredItems = items.filter(item => {
+  const isGames = itemType === 'games';
+  const showingAllGames = isGames && state.selectedCategory === 'All';
+  const showingNewGames = isGames && state.selectedCategory === NEW_GAMES_CATEGORY;
+  const newGames = new Set(state.newGames);
+  const getFilteredItems = sourceItems => sourceItems.filter(item => {
     const isHidden = itemType === 'games' && state.hiddenCategories.has(item.category);
-    const matchesCategory = itemType !== 'games' || state.selectedCategory === 'All' || item.category === state.selectedCategory;
+    const matchesCategory = !isGames || state.selectedCategory === 'All' || showingNewGames || item.category === state.selectedCategory;
     const matchesSearch = !searchText || `${item.name} ${item.category}`.toLowerCase().includes(searchText);
-    return !isHidden && matchesCategory && matchesSearch;
+    return !isHidden && matchesCategory && matchesSearch && !(showingAllGames && newGames.has(item));
   });
+  const filteredItems = getFilteredItems(items);
+  const filteredNewGames = showingAllGames ? getFilteredItems(state.newGames) : [];
   if (itemType === 'games') {
-    filteredItems.sort((first, second) => {
+    const sortGames = (first, second) => {
       if (state.selectedCategory === 'All') {
         const firstIsPinned = first.category === 'PINNED';
         const secondIsPinned = second.category === 'PINNED';
@@ -310,17 +321,19 @@ function renderItems(items, container, itemType) {
       }
 
       return first.name.localeCompare(second.name, undefined, { sensitivity: 'base', numeric: true });
-    });
+    };
+    filteredItems.sort(sortGames);
+    filteredNewGames.sort(sortGames);
   }
 
-  if (filteredItems.length === 0) {
+  if (filteredItems.length === 0 && filteredNewGames.length === 0) {
     container.innerHTML = `<p>No ${itemType} found.</p>`;
     return;
   }
 
   container.innerHTML = '';
 
-  filteredItems.forEach(item => {
+  const appendGameCards = cards => cards.forEach(item => {
     const matchingIcon = item.icon;
     const baseUrl = itemType === 'apps' ? APPS_BASE_URL : getGamesBaseUrl();
     const fallbackUrl = `https://via.placeholder.com/200?text=${encodeURIComponent(item.name)}`;
@@ -349,6 +362,21 @@ function renderItems(items, container, itemType) {
 
     container.appendChild(gameCard);
   });
+
+  if (filteredNewGames.length > 0) {
+    const heading = document.createElement('h2');
+    heading.className = 'new-games-heading';
+    heading.textContent = NEW_GAMES_CATEGORY;
+    container.appendChild(heading);
+    appendGameCards(filteredNewGames);
+
+    const divider = document.createElement('hr');
+    divider.className = 'new-games-divider';
+    divider.setAttribute('aria-hidden', 'true');
+    container.appendChild(divider);
+  }
+
+  appendGameCards(filteredItems);
 }
 
 function renderUgsGames() {
@@ -988,6 +1016,27 @@ function setupPageNavigation() {
   });
 }
 
+async function loadNewGames(gameList) {
+  const gameRef = state.gameRef;
+
+  try {
+    const response = await fetch(`${GAMES_API_BASE_URL}/commits/${encodeURIComponent(gameRef)}`, { cache: 'no-store' });
+    if (!response.ok) throw new Error(`Latest game update request failed (${response.status})`);
+
+    const commit = await response.json();
+    if (!Array.isArray(commit.files)) throw new Error('Latest game update response did not include changed files.');
+
+    const addedGamePaths = new Set(commit.files
+      .filter(file => file?.status === 'added' && /^games\/html\/.+\.html?$/i.test(file.filename))
+      .map(file => file.filename));
+
+    return gameList.filter(game => addedGamePaths.has(game.filePath));
+  } catch (error) {
+    console.warn('Unable to load new games:', error);
+    return [];
+  }
+}
+
 async function loadGames() {
   const container = document.getElementById('container');
 
@@ -1004,6 +1053,7 @@ async function loadGames() {
 
     if (!Array.isArray(data) || data.length === 0) {
       state.games = [];
+      state.newGames = [];
       renderCategoryButtons([]);
       renderCredits();
       container.innerHTML = '<p>No games found in games/games.json</p>';
@@ -1021,6 +1071,7 @@ async function loadGames() {
       return {
         name: item.name.trim(),
         category,
+        filePath,
         fileName,
         url: filePath ? `${gamesBaseUrl}/${filePath}` : null,
         icon: iconPath,
@@ -1029,6 +1080,7 @@ async function loadGames() {
       };
     });
 
+    state.newGames = await loadNewGames(state.games);
     renderCategoryButtons(getCategoryButtons(state.games));
     renderGames();
     renderCredits();
