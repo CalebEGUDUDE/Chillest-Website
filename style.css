@@ -451,6 +451,12 @@ body.banner-mode .splash-track {
     text-align: center;
 }
 
+.new-games-empty {
+    grid-column: 1 / -1;
+    margin: 0;
+    text-align: center;
+}
+
 .new-games-divider {
     grid-column: 1 / -1;
     width: 100%;

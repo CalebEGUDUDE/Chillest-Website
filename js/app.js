@@ -174,6 +174,7 @@ const UGS_FILES_BASE_URL = 'https://gcore.jsdelivr.net/gh/bubbls/ugs-singlefile@
 const state = {
   games: [],
   newGames: [],
+  newGamesLoadError: '',
   apps: [],
   gameVersion: 'latest',
   gameRef: GAMES_FALLBACK_REF,
@@ -206,8 +207,7 @@ function getGameCategory(filePath) {
 }
 
 function getCategoryButtons(gameList) {
-  const categories = ['All'];
-  if (state.newGames.some(game => !state.hiddenCategories.has(game.category))) categories.push(NEW_GAMES_CATEGORY);
+  const categories = ['All', NEW_GAMES_CATEGORY];
 
   gameList.forEach(game => {
     if (!categories.includes(game.category)) {
@@ -219,7 +219,7 @@ function getCategoryButtons(gameList) {
 }
 
 function getVisibleCategories(gameList) {
-  return getCategoryButtons(gameList).filter(category => category === 'All' || !state.hiddenCategories.has(category));
+  return getCategoryButtons(gameList).filter(category => category === 'All' || category === NEW_GAMES_CATEGORY || !state.hiddenCategories.has(category));
 }
 
 function renderCategoryButtons(categories) {
@@ -313,6 +313,7 @@ function renderItems(items, container, itemType) {
   });
   const filteredItems = getFilteredItems(items);
   const filteredNewGames = showingAllGames ? getFilteredItems(state.newGames) : [];
+  const shouldShowNewGamesSection = showingAllGames && (!searchText || filteredNewGames.length > 0);
   if (itemType === 'games') {
     const sortGames = (first, second) => {
       if (state.selectedCategory === 'All') {
@@ -327,7 +328,14 @@ function renderItems(items, container, itemType) {
     filteredNewGames.sort(sortGames);
   }
 
-  if (filteredItems.length === 0 && filteredNewGames.length === 0) {
+  if (filteredItems.length === 0 && filteredNewGames.length === 0 && !shouldShowNewGamesSection) {
+    if (showingNewGames) {
+      container.textContent = state.newGamesLoadError
+        ? `Unable to load new games: ${state.newGamesLoadError}`
+        : 'No new games found in this update.';
+      return;
+    }
+
     container.innerHTML = `<p>No ${itemType} found.</p>`;
     return;
   }
@@ -364,12 +372,21 @@ function renderItems(items, container, itemType) {
     container.appendChild(gameCard);
   });
 
-  if (filteredNewGames.length > 0) {
+  if (shouldShowNewGamesSection) {
     const heading = document.createElement('h2');
     heading.className = 'new-games-heading';
     heading.textContent = NEW_GAMES_CATEGORY;
     container.appendChild(heading);
-    appendGameCards(filteredNewGames);
+    if (filteredNewGames.length > 0) {
+      appendGameCards(filteredNewGames);
+    } else {
+      const emptyMessage = document.createElement('p');
+      emptyMessage.className = 'new-games-empty';
+      emptyMessage.textContent = state.newGamesLoadError
+        ? `Unable to load new games: ${state.newGamesLoadError}`
+        : 'No new games found in this update.';
+      container.appendChild(emptyMessage);
+    }
 
     const divider = document.createElement('hr');
     divider.className = 'new-games-divider';
@@ -1044,6 +1061,7 @@ function setupPageNavigation() {
 
 async function loadNewGames(gameList) {
   const gameRef = state.gameRef;
+  state.newGamesLoadError = '';
 
   try {
     const response = await fetch(`${GAMES_API_BASE_URL}/commits/${encodeURIComponent(gameRef)}`, { cache: 'no-store' });
@@ -1059,6 +1077,7 @@ async function loadNewGames(gameList) {
     return gameList.filter(game => addedGamePaths.has(game.filePath));
   } catch (error) {
     console.warn('Unable to load new games:', error);
+    state.newGamesLoadError = error.message;
     return [];
   }
 }
