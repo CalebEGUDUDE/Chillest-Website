@@ -442,29 +442,6 @@ body.banner-mode .splash-track {
     padding: 0 32px 48px;
 }
 
-.new-games-heading {
-    grid-column: 1 / -1;
-    margin: 0;
-    color: var(--orange);
-    font-size: 1.6rem;
-    font-weight: 400;
-    text-align: center;
-}
-
-.new-games-empty {
-    grid-column: 1 / -1;
-    margin: 0;
-    text-align: center;
-}
-
-.new-games-divider {
-    grid-column: 1 / -1;
-    width: 100%;
-    margin: 0;
-    border: 0;
-    border-top: 2px solid var(--orange);
-}
-
 .game-card {
     position: relative;
     width: 100%;

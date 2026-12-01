@@ -165,16 +165,12 @@ function playGame(url, game = {}) {
 const REPO_OWNER = 'CalebEGUDUDE';
 const REPO_NAME = 'Chillest-Website-Games';
 const GAMES_FALLBACK_REF = 'main';
-const NEW_GAMES_CATEGORY = 'New Games';
 const GAMES_TAGS_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}/tags?per_page=100`;
-const GAMES_API_BASE_URL = `https://api.github.com/repos/${REPO_OWNER}/${REPO_NAME}`;
 const APPS_BASE_URL = `https://raw.githubusercontent.com/${REPO_OWNER}/${REPO_NAME}/main`;
-const UGS_FILES_BASE_URL = 'https://gcore.jsdelivr.net/gh/bubbls/ugs-singlefile@main/UGS-Files';
+const UGS_FILES_BASE_URL = 'https://cdn.jsdelivr.net/gh/bubbls/ugs-singlefile@main/UGS-Files';
 
 const state = {
   games: [],
-  newGames: [],
-  newGamesLoadError: '',
   apps: [],
   gameVersion: 'latest',
   gameRef: GAMES_FALLBACK_REF,
@@ -184,8 +180,7 @@ const state = {
   openInNewTab: true,
   confirmClose: true,
   debugMode: false,
-  showSlop: false,
-  hiddenCategories: new Set(['DEBUG', 'Slop'])
+  hiddenCategories: new Set(['DEBUG'])
 };
 
 let ugsGamesLoaded = false;
@@ -207,7 +202,7 @@ function getGameCategory(filePath) {
 }
 
 function getCategoryButtons(gameList) {
-  const categories = ['All', NEW_GAMES_CATEGORY];
+  const categories = ['All'];
 
   gameList.forEach(game => {
     if (!categories.includes(game.category)) {
@@ -219,7 +214,7 @@ function getCategoryButtons(gameList) {
 }
 
 function getVisibleCategories(gameList) {
-  return getCategoryButtons(gameList).filter(category => category === 'All' || category === NEW_GAMES_CATEGORY || !state.hiddenCategories.has(category));
+  return getCategoryButtons(gameList).filter(category => category === 'All' || !state.hiddenCategories.has(category));
 }
 
 function renderCategoryButtons(categories) {
@@ -245,7 +240,7 @@ function renderCategoryButtons(categories) {
     });
     button.addEventListener('contextmenu', (e) => {
       e.preventDefault();
-      if (category !== 'All' && category !== NEW_GAMES_CATEGORY) {
+      if (category !== 'All') {
         if (state.hiddenCategories.has(category)) {
           state.hiddenCategories.delete(category);
         } else {
@@ -260,8 +255,7 @@ function renderCategoryButtons(categories) {
 }
 
 function renderGames() {
-  const games = state.selectedCategory === NEW_GAMES_CATEGORY ? state.newGames : state.games;
-  renderItems(games, document.getElementById('container'), 'games');
+  renderItems(state.games, document.getElementById('container'), 'games');
 }
 
 function renderCredits() {
@@ -301,21 +295,14 @@ function renderItems(items, container, itemType) {
   if (!container) return;
 
   const searchText = state.searchTerm.trim().toLowerCase();
-  const isGames = itemType === 'games';
-  const showingAllGames = isGames && state.selectedCategory === 'All';
-  const showingNewGames = isGames && state.selectedCategory === NEW_GAMES_CATEGORY;
-  const newGames = new Set(state.newGames);
-  const getFilteredItems = sourceItems => sourceItems.filter(item => {
+  const filteredItems = items.filter(item => {
     const isHidden = itemType === 'games' && state.hiddenCategories.has(item.category);
-    const matchesCategory = !isGames || state.selectedCategory === 'All' || showingNewGames || item.category === state.selectedCategory;
+    const matchesCategory = itemType !== 'games' || state.selectedCategory === 'All' || item.category === state.selectedCategory;
     const matchesSearch = !searchText || `${item.name} ${item.category}`.toLowerCase().includes(searchText);
-    return !isHidden && matchesCategory && matchesSearch && !(showingAllGames && newGames.has(item));
+    return !isHidden && matchesCategory && matchesSearch;
   });
-  const filteredItems = getFilteredItems(items);
-  const filteredNewGames = showingAllGames ? getFilteredItems(state.newGames) : [];
-  const shouldShowNewGamesSection = showingAllGames && (!searchText || filteredNewGames.length > 0);
   if (itemType === 'games') {
-    const sortGames = (first, second) => {
+    filteredItems.sort((first, second) => {
       if (state.selectedCategory === 'All') {
         const firstIsPinned = first.category === 'PINNED';
         const secondIsPinned = second.category === 'PINNED';
@@ -323,26 +310,17 @@ function renderItems(items, container, itemType) {
       }
 
       return first.name.localeCompare(second.name, undefined, { sensitivity: 'base', numeric: true });
-    };
-    filteredItems.sort(sortGames);
-    filteredNewGames.sort(sortGames);
+    });
   }
 
-  if (filteredItems.length === 0 && filteredNewGames.length === 0 && !shouldShowNewGamesSection) {
-    if (showingNewGames) {
-      container.textContent = state.newGamesLoadError
-        ? `Unable to load new games: ${state.newGamesLoadError}`
-        : 'No new games found in this update.';
-      return;
-    }
-
+  if (filteredItems.length === 0) {
     container.innerHTML = `<p>No ${itemType} found.</p>`;
     return;
   }
 
   container.innerHTML = '';
 
-  const appendGameCards = cards => cards.forEach(item => {
+  filteredItems.forEach(item => {
     const matchingIcon = item.icon;
     const baseUrl = itemType === 'apps' ? APPS_BASE_URL : getGamesBaseUrl();
     const fallbackUrl = `https://via.placeholder.com/200?text=${encodeURIComponent(item.name)}`;
@@ -371,30 +349,6 @@ function renderItems(items, container, itemType) {
 
     container.appendChild(gameCard);
   });
-
-  if (shouldShowNewGamesSection) {
-    const heading = document.createElement('h2');
-    heading.className = 'new-games-heading';
-    heading.textContent = NEW_GAMES_CATEGORY;
-    container.appendChild(heading);
-    if (filteredNewGames.length > 0) {
-      appendGameCards(filteredNewGames);
-    } else {
-      const emptyMessage = document.createElement('p');
-      emptyMessage.className = 'new-games-empty';
-      emptyMessage.textContent = state.newGamesLoadError
-        ? `Unable to load new games: ${state.newGamesLoadError}`
-        : 'No new games found in this update.';
-      container.appendChild(emptyMessage);
-    }
-
-    const divider = document.createElement('hr');
-    divider.className = 'new-games-divider';
-    divider.setAttribute('aria-hidden', 'true');
-    container.appendChild(divider);
-  }
-
-  appendGameCards(filteredItems);
 }
 
 function renderUgsGames() {
@@ -464,7 +418,7 @@ function loadUgsGames() {
 
   const sections = document.getElementById('sections-container');
   const script = document.createElement('script');
-  script.src = 'https://gcore.jsdelivr.net/gh/bubbls/ugs-singlefile@main/games.js';
+  script.src = 'https://cdn.jsdelivr.net/gh/bubbls/ugs-singlefile@main/games.js';
   script.onload = () => {
     renderUgsGames();
     ugsGamesLoaded = true;
@@ -587,7 +541,6 @@ function getSettingsExport() {
     openInNewTab: document.getElementById('open-in-new-tab')?.checked === true,
     confirmClose: document.getElementById('confirm-close')?.checked === true,
     debugMode: document.getElementById('debug-mode')?.checked === true,
-    showSlop: document.getElementById('show-slop')?.checked === true,
     bannerMode: document.getElementById('banner-mode')?.checked === true,
     cl0ak: document.getElementById('cl0ak')?.checked === true,
     cl0akWebsite: document.getElementById('cloak-website')?.value || '',
@@ -604,7 +557,6 @@ function isValidSettingsExport(settings) {
   if (typeof settings.openInNewTab !== 'boolean' || typeof settings.cl0ak !== 'boolean' || typeof settings.cl0akWebsite !== 'string') return false;
   if (settings.confirmClose !== undefined && typeof settings.confirmClose !== 'boolean') return false;
   if (settings.debugMode !== undefined && typeof settings.debugMode !== 'boolean') return false;
-  if (settings.showSlop !== undefined && typeof settings.showSlop !== 'boolean') return false;
   if (settings.bannerMode !== undefined && typeof settings.bannerMode !== 'boolean') return false;
   if (settings.gameVersion !== undefined && typeof settings.gameVersion !== 'string') return false;
   if (!settings.theme || typeof settings.theme !== 'object') return false;
@@ -745,7 +697,6 @@ function setupSettingsFileControls() {
       const openInNewTabInput = document.getElementById('open-in-new-tab');
       const confirmCloseInput = document.getElementById('confirm-close');
       const debugModeInput = document.getElementById('debug-mode');
-      const showSlopInput = document.getElementById('show-slop');
       const bannerModeInput = document.getElementById('banner-mode');
       const cl0akInput = document.getElementById('cl0ak');
       const cloakWebsiteInput = document.getElementById('cloak-website');
@@ -762,10 +713,6 @@ function setupSettingsFileControls() {
       if (typeof settings.debugMode === 'boolean') {
         debugModeInput.checked = settings.debugMode;
         debugModeInput.dispatchEvent(new Event('change'));
-      }
-      if (typeof settings.showSlop === 'boolean') {
-        showSlopInput.checked = settings.showSlop;
-        showSlopInput.dispatchEvent(new Event('change'));
       }
       if (typeof settings.bannerMode === 'boolean') {
         bannerModeInput.checked = settings.bannerMode;
@@ -865,14 +812,13 @@ function setupPageNavigation() {
   const openInNewTabInput = document.getElementById('open-in-new-tab');
   const confirmCloseInput = document.getElementById('confirm-close');
   const debugModeInput = document.getElementById('debug-mode');
-  const showSlopInput = document.getElementById('show-slop');
   const bannerModeInput = document.getElementById('banner-mode');
   const cl0akInput = document.getElementById('cl0ak');
   const cloakWebsiteInput = document.getElementById('cloak-website');
   const resetCloakWebsiteButton = document.getElementById('reset-cloak-website');
   const gameVersionInput = document.getElementById('game-version');
 
-  if (!gamesButton || !ugsButton || !settingsButton || !creditsButton || !searchControls || !searchInput || !gameControls || !gamesPage || !ugsPage || !appsPage || !settingsPage || !creditsPage || !openInNewTabInput || !confirmCloseInput || !debugModeInput || !showSlopInput || !bannerModeInput || !cl0akInput || !cloakWebsiteInput || !resetCloakWebsiteButton || !gameVersionInput) return;
+  if (!gamesButton || !ugsButton || !settingsButton || !creditsButton || !searchControls || !searchInput || !gameControls || !gamesPage || !ugsPage || !appsPage || !settingsPage || !creditsPage || !openInNewTabInput || !confirmCloseInput || !debugModeInput || !bannerModeInput || !cl0akInput || !cloakWebsiteInput || !resetCloakWebsiteButton || !gameVersionInput) return;
 
   let savedCloakWebsite = '';
   try {
@@ -880,7 +826,6 @@ function setupPageNavigation() {
     const savedConfirmClose = localStorage.getItem('confirmClose');
     confirmCloseInput.checked = savedConfirmClose === null || savedConfirmClose === 'true';
     debugModeInput.checked = localStorage.getItem('debugMode') === 'true';
-    showSlopInput.checked = localStorage.getItem('showSlop') === 'true';
     bannerModeInput.checked = localStorage.getItem('bannerMode') === 'true';
     cl0akInput.checked = localStorage.getItem('cl0ak') === 'true';
     savedCloakWebsite = localStorage.getItem('cl0akWebsite') || localStorage.getItem('customTabIcon') || '';
@@ -888,7 +833,6 @@ function setupPageNavigation() {
     openInNewTabInput.checked = false;
     confirmCloseInput.checked = true;
     debugModeInput.checked = false;
-    showSlopInput.checked = false;
     bannerModeInput.checked = false;
     cl0akInput.checked = false;
   }
@@ -896,9 +840,6 @@ function setupPageNavigation() {
   state.openInNewTab = openInNewTabInput.checked;
   state.confirmClose = confirmCloseInput.checked;
   state.debugMode = debugModeInput.checked;
-  state.showSlop = showSlopInput.checked;
-  if (state.showSlop) state.hiddenCategories.delete('Slop');
-  else state.hiddenCategories.add('Slop');
   if (state.debugMode) state.hiddenCategories.delete('DEBUG');
   else state.hiddenCategories.add('DEBUG');
   const savedWebsite = parseCloakWebsite(savedCloakWebsite);
@@ -995,18 +936,6 @@ function setupPageNavigation() {
       console.warn('Unable to save settings:', error);
     }
   });
-  showSlopInput.addEventListener('change', () => {
-    state.showSlop = showSlopInput.checked;
-    if (state.showSlop) state.hiddenCategories.delete('Slop');
-    else state.hiddenCategories.add('Slop');
-    renderCategoryButtons(getCategoryButtons(state.games));
-    renderGames();
-    try {
-      localStorage.setItem('showSlop', String(state.showSlop));
-    } catch (error) {
-      console.warn('Unable to save settings:', error);
-    }
-  });
   bannerModeInput.addEventListener('change', () => {
     document.body.classList.toggle('banner-mode', bannerModeInput.checked);
     showRandomSplash();
@@ -1059,29 +988,6 @@ function setupPageNavigation() {
   });
 }
 
-async function loadNewGames(gameList) {
-  const gameRef = state.gameRef;
-  state.newGamesLoadError = '';
-
-  try {
-    const response = await fetch(`${GAMES_API_BASE_URL}/commits/${encodeURIComponent(gameRef)}`, { cache: 'no-store' });
-    if (!response.ok) throw new Error(`Latest game update request failed (${response.status})`);
-
-    const commit = await response.json();
-    if (!Array.isArray(commit.files)) throw new Error('Latest game update response did not include changed files.');
-
-    const addedGamePaths = new Set(commit.files
-      .filter(file => file?.status === 'added' && /^games\/html\/.+\.html?$/i.test(file.filename))
-      .map(file => file.filename));
-
-    return gameList.filter(game => addedGamePaths.has(game.filePath));
-  } catch (error) {
-    console.warn('Unable to load new games:', error);
-    state.newGamesLoadError = error.message;
-    return [];
-  }
-}
-
 async function loadGames() {
   const container = document.getElementById('container');
 
@@ -1098,7 +1004,6 @@ async function loadGames() {
 
     if (!Array.isArray(data) || data.length === 0) {
       state.games = [];
-      state.newGames = [];
       renderCategoryButtons([]);
       renderCredits();
       container.innerHTML = '<p>No games found in games/games.json</p>';
@@ -1116,7 +1021,6 @@ async function loadGames() {
       return {
         name: item.name.trim(),
         category,
-        filePath,
         fileName,
         url: filePath ? `${gamesBaseUrl}/${filePath}` : null,
         icon: iconPath,
@@ -1125,7 +1029,6 @@ async function loadGames() {
       };
     });
 
-    state.newGames = await loadNewGames(state.games);
     renderCategoryButtons(getCategoryButtons(state.games));
     renderGames();
     renderCredits();
